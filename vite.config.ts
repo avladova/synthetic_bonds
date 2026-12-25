@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: '/synthetic_bonds/', // добавьте эту строку и пересоберите проект
     plugins: [
       react(),
       tailwindcss(),
