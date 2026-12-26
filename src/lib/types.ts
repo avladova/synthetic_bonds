@@ -1,5 +1,7 @@
 export type NavTab = 'cases' | 'portfolios' | 'costs' | 'factors' | 'guide';
 
+export type DataSourceMode = 'real' | 'scenario' | 'custom_csv';
+
 export type SeriesCode = 'ALL' | 'H6' | 'M6' | 'U6' | 'Z6';
 
 export type SectorName =

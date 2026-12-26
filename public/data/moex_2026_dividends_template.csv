@@ -1,0 +1,3 @@
+ticker;announce_date;ex_div_date;pay_date;expected_amount_rub;actual_amount_rub;source_note
+SBER;2026-04-22;2026-07-17;2026-07-31;34.84;34.84;Заполнить по раскрытию e-disclosure.ru
+LKOH;2026-04-28;2026-06-02;2026-06-17;541.00;541.00;Пример формата — сверить фактические данные

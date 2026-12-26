@@ -416,8 +416,9 @@ export function runPortfolioEngine(
     let totalWeightObs = 0;
 
     // Daily aggregated P&L contribution relative to initial 100 mln budget
-    const dailyExcess = new Array<number>(macro.length).fill(0);
-    const dailyBench = new Array<number>(macro.length).fill(0);
+    // Track per-series weight sums per day so overlapping contracts NEVER double-count capital or RUONIA!
+    const dailyExcessSum = new Array<number>(macro.length).fill(0);
+    const dailySeriesWeight = new Array<number>(macro.length).fill(0);
     const dailyActive = new Array<number>(macro.length).fill(0);
     const dailyBreaches = new Array<number>(macro.length).fill(0);
     const dailyMinCashRatio = new Array<number>(macro.length).fill(100);
@@ -428,7 +429,6 @@ export function runPortfolioEngine(
     let weightedBreakevenDen = 0;
     let minFreeCashPct = 100;
 
-    // Each quarterly series gets budgeted capital sequentially (no overlapping capital reuse)
     for (const [, trades] of bySeries.entries()) {
       const weights = computeWeights(id, trades);
       totalTradesUsed += trades.length;
@@ -445,14 +445,13 @@ export function runPortfolioEngine(
           weightedBreakevenDen += w;
         }
 
-        // Map trade's daily cumulative excess% to portfolio daily returns
+        // Map trade's daily excess contribution (relative to its own E) weighted by w
         for (let k = 1; k < tr.daily.length; k++) {
           const prev = tr.daily[k - 1];
           const cur = tr.daily[k];
           const dExcess = (cur.cumExcessPct - prev.cumExcessPct) / 100;
-          const dBench = (cur.cumBenchPct - prev.cumBenchPct) / 100;
-          dailyExcess[cur.idx] += w * dExcess;
-          dailyBench[cur.idx] += w * dBench;
+          dailyExcessSum[cur.idx] += w * dExcess;
+          dailySeriesWeight[cur.idx] += w;
           dailyActive[cur.idx] += 1;
           if (cur.isBreach) dailyBreaches[cur.idx] += 1;
           if (cur.freeCashPct < dailyMinCashRatio[cur.idx]) {
@@ -473,9 +472,9 @@ export function runPortfolioEngine(
     for (let t = minIdx; t <= maxIdx; t++) {
       const mDay = macro[t];
       const deltaDays = t === minIdx ? 0 : Math.max(1, Math.round((Date.parse(mDay.date) - Date.parse(macro[t - 1].date)) / 86400000));
-      const cashStep = t === minIdx ? 0 : (mDay.ruonia * deltaDays) / 365;
-      const bRet = dailyActive[t] > 0 ? dailyBench[t] : cashStep;
-      const eRet = dailyActive[t] > 0 ? dailyExcess[t] : 0;
+      const bRet = t === minIdx ? 0 : (mDay.ruonia * deltaDays) / 365;
+      // Normalize by active weight sum when overlapping series exist (prevents >100% notional reuse)
+      const eRet = dailySeriesWeight[t] > 0 ? dailyExcessSum[t] / Math.max(1, dailySeriesWeight[t]) : 0;
       const dRet = bRet + eRet;
 
       value *= 1 + dRet;

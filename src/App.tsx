@@ -8,7 +8,9 @@ import { GuideView } from './components/GuideView';
 import { PortfoliosView } from './components/PortfoliosView';
 import { runMundlakPanel, runPortfolioEngine } from './lib/engine';
 import { buildMacro2026, buildPairUniverse, buildQuarterlySeries, simulateTrajectories } from './lib/moexData';
-import type { ColumnWidthPreset, NavTab, SimParams } from './lib/types';
+import { loadBundledRealMoex2026 } from './lib/realDataLoader';
+import type { LoadedDataset } from './lib/realDataLoader';
+import type { ColumnWidthPreset, DataSourceMode, NavTab, SimParams } from './lib/types';
 
 const DEFAULT_PARAMS: SimParams = {
   financingMode: 'cash',
@@ -24,19 +26,21 @@ const DEFAULT_PARAMS: SimParams = {
   seed: 20260418,
 };
 
-const STORAGE_KEY = 'moex_synth_bonds_2026_prefs_v1';
+const STORAGE_KEY = 'moex_synth_bonds_2026_prefs_v2';
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'cases', label: 'Кейсы' },
   { id: 'portfolios', label: 'Портфели' },
   { id: 'costs', label: 'Издержки и маржа' },
   { id: 'factors', label: 'Факторы' },
-  { id: 'guide', label: 'Руководство' },
+  { id: 'guide', label: 'Данные и справка' },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('cases');
   const [exportOpen, setExportOpen] = useState(false);
+  const [dataSource, setDataSource] = useState<DataSourceMode>('real');
+  const [customDataset, setCustomDataset] = useState<LoadedDataset | null>(null);
 
   const [params, setParams] = useState<SimParams>(() => {
     try {
@@ -80,8 +84,11 @@ export default function App() {
 
   const resetParams = () => setParams(DEFAULT_PARAMS);
 
-  // Build deterministic 2026 MOEX macro curve & 48 pair trajectories
-  const marketData = useMemo(() => {
+  // Bundled real 2026 MOEX ISS + CBR dataset
+  const realDataset = useMemo(() => loadBundledRealMoex2026(), []);
+
+  // Deterministic scenario model (48 pairs)
+  const scenarioData = useMemo(() => {
     const macro = buildMacro2026(params.seed);
     const seriesList = buildQuarterlySeries(macro);
     const pairs = buildPairUniverse(macro);
@@ -89,17 +96,33 @@ export default function App() {
     return { macro, seriesList, pairs, trajectories };
   }, [params.seed]);
 
-  // Compute portfolio statistics (lazy per tab so tab switches stay crisp)
+  const marketData = useMemo(() => {
+    if (dataSource === 'real') return realDataset;
+    if (dataSource === 'custom_csv' && customDataset) return customDataset;
+    return scenarioData;
+  }, [dataSource, realDataset, customDataset, scenarioData]);
+
+  const handleUploadCustomDataset = (ds: LoadedDataset) => {
+    setCustomDataset(ds);
+    setDataSource('custom_csv');
+  };
+
   const portfolioOutput = useMemo(() => {
     if (activeTab !== 'portfolios') return null;
     return runPortfolioEngine(marketData.trajectories, marketData.macro, params);
   }, [activeTab, marketData, params]);
 
-  // Compute Mundlak panel model
   const panelOutput = useMemo(() => {
     if (activeTab !== 'factors') return null;
     return runMundlakPanel(marketData.trajectories, marketData.macro, params);
   }, [activeTab, marketData, params]);
+
+  const dataBadgeLabel =
+    dataSource === 'real'
+      ? `MOEX ISS + ЦБ РФ (реальные, ${realDataset.pairs.length} пар)`
+      : dataSource === 'custom_csv' && customDataset
+        ? `Мой CSV (${customDataset.pairs.length} пар)`
+        : 'Сценарная модель (48 пар)';
 
   const pageMeta: Record<NavTab, { heading: string; lead: string }> = {
     cases: {
@@ -116,11 +139,11 @@ export default function App() {
     },
     factors: {
       heading: 'Панельные факторы доходности и распределения (Mundlak)',
-      lead: 'Коррелированные случайные эффекты по 48 парам ММВБ на горизонте 2026 г.: связь годовой избыточной доходности со сроком до экспирации, волатильностью RV20, капитализацией, объёмами и ставкой RUONIA.',
+      lead: 'Коррелированные случайные эффекты на горизонте 2026 г.: связь годовой избыточной доходности со сроком до экспирации, волатильностью RV20, капитализацией, объёмами и ставкой RUONIA.',
     },
     guide: {
-      heading: 'Краткое руководство пользователя и публикация на GitHub',
-      lead: 'Как работать с параметрами модели, экспортировать чёрно-белые графики в Word/LaTeX и выложить исходный код проекта в репозиторий GitHub.',
+      heading: 'Реальные данные MOEX 2026, загрузка CSV и руководство',
+      lead: 'Скачайте готовые файлы котировок и ставок 2026 года, загрузите собственные CSV-ряды или изучите инструкции по экспорту графиков в статью и публикации на GitHub.',
     },
   };
 
@@ -129,7 +152,6 @@ export default function App() {
       {/* Strict 3-zone top bar contract */}
       <header className="sticky top-0 z-40 bg-white border-b border-[#111111]">
         <div className="max-w-[1360px] mx-auto px-6 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('cases')}
@@ -138,7 +160,6 @@ export default function App() {
             Модель ММВБ
           </button>
 
-          {/* Zone 2: 4 concise single-line text nav links */}
           <nav className="flex items-center gap-6 overflow-x-auto">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
@@ -160,7 +181,6 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
           <button
             type="button"
             onClick={() => setExportOpen(true)}
@@ -173,14 +193,13 @@ export default function App() {
 
       {/* Main editorial research workspace */}
       <main className="flex-1 w-full max-w-[1360px] mx-auto px-6 py-8">
-        {/* Section title block */}
         <section className="mb-6">
           <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-mono text-[#595959] mb-2">
-            <span>48 пар «акция — фьючерс»</span>
+            <span>{dataBadgeLabel}</span>
             <span aria-hidden="true">·</span>
-            <span>Квартальные серии H6–Z6 (2026 г.)</span>
+            <span>Серии H6–Z6 (2026 г.)</span>
             <span aria-hidden="true">·</span>
-            <span>Ориентир: КС ЦБ 16,0→14,0% / RUONIA</span>
+            <span>Ориентир: RUONIA ЦБ РФ</span>
           </div>
           <h1 className="font-serif text-[clamp(1.5rem,2.4vw,2.1rem)] font-semibold tracking-tight text-[#0a0a0a] leading-tight [text-wrap:balance]">
             {pageMeta[activeTab].heading}
@@ -190,12 +209,18 @@ export default function App() {
           </p>
         </section>
 
-        {/* Shared Scenario Control Strip (hidden on guide tab) */}
         {activeTab !== 'guide' && (
-          <ControlStrip params={params} onChange={updateParams} onReset={resetParams} />
+          <ControlStrip
+            params={params}
+            onChange={updateParams}
+            onReset={resetParams}
+            dataSource={dataSource}
+            hasCustomCsv={customDataset !== null}
+            onChangeDataSource={setDataSource}
+            onOpenDataTab={() => setActiveTab('guide')}
+          />
         )}
 
-        {/* Active Analytical View */}
         {activeTab === 'cases' && (
           <CasesView
             macro={marketData.macro}
@@ -204,6 +229,7 @@ export default function App() {
             params={params}
             onApplyPreset={updateParams}
             columnWidth={columnWidth}
+            dataSource={dataSource}
           />
         )}
 
@@ -234,14 +260,28 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'guide' && <GuideView />}
+        {activeTab === 'guide' && (
+          <GuideView
+            realDatasetSummary={{
+              pairsCount: realDataset.pairs.length,
+              quoteRowsCount: realDataset.quoteRowsCount,
+              divRowsCount: realDataset.divRowsCount,
+              periodFrom: realDataset.periodFrom,
+              periodTo: realDataset.periodTo,
+            }}
+            dataSource={dataSource}
+            onChangeDataSource={setDataSource}
+            onUploadCustomDataset={handleUploadCustomDataset}
+          />
+        )}
       </main>
 
-      {/* Quiet methodological footer */}
       <footer className="border-t border-[#d4d4d4] bg-[#fafafa] mt-10">
         <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-[11.5px] font-serif text-[#525252]">
           <p className="max-w-3xl leading-relaxed">
-            Методологическая оговорка: макропрофиль 2026 г. откалиброван по траектории ключевой ставки Банка России (16,0% → 14,0%) и ставке RUONIA; дневные траектории котировок, объёмов и требований к обеспечению представляют собой воспроизводимое сценарное моделирование (seed <span className="font-mono">{params.seed}</span>) и не заменяют проверку по фактическим биржевым стаканам bid/ask.
+            {dataSource === 'real'
+              ? 'Источник данных: официальные дневные итоги торгов Московской биржи (iss.moex.com: TQBR, RFUD) и ставки ЦБ РФ (cbr.ru) за 2026 г., 18 подтверждённых дивидендных выплат по голубым фишкам. Спреды исполнения, брокерские тарифы и таблицы ГО задаются параметрами сценария.'
+              : 'Методологическая оговорка: макропрофиль 2026 г. откалиброван по траектории ключевой ставки ЦБ РФ (16,0% → 14,0%) и RUONIA; дневные траектории котировок являются воспроизводимым сценарным моделированием.'}
           </p>
           <span className="font-mono text-[11px] text-[#595959] whitespace-nowrap">
             Экспорт: SVG / PNG 300 dpi ({columnWidth === 'single' ? '85 мм' : '170 мм'})

@@ -1,14 +1,26 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { SeriesCode, SimParams } from '../lib/types';
+import type { DataSourceMode, SeriesCode, SimParams } from '../lib/types';
 
 interface ControlStripProps {
   params: SimParams;
   onChange: (patch: Partial<SimParams>) => void;
   onReset: () => void;
+  dataSource: DataSourceMode;
+  hasCustomCsv: boolean;
+  onChangeDataSource: (mode: DataSourceMode) => void;
+  onOpenDataTab: () => void;
 }
 
-export function ControlStrip({ params, onChange, onReset }: ControlStripProps) {
+export function ControlStrip({
+  params,
+  onChange,
+  onReset,
+  dataSource,
+  hasCustomCsv,
+  onChangeDataSource,
+  onOpenDataTab,
+}: ControlStripProps) {
   const segBtn = (active: boolean) =>
     `px-2.5 py-1 text-[11.5px] font-mono tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer border-r last:border-r-0 border-[#d4d4d4] ${
       active ? 'bg-[#0a0a0a] text-white font-medium' : 'bg-white text-[#262626] hover:bg-[#f0f0f0]'
@@ -16,7 +28,35 @@ export function ControlStrip({ params, onChange, onReset }: ControlStripProps) {
 
   return (
     <div className="no-print border border-[#d4d4d4] bg-[#f7f7f7] px-4 py-3 mb-6">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+        {/* Data Source Toggle */}
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-sans text-[#595959]">Источник данных</span>
+          <div className="inline-flex border border-[#d4d4d4]">
+            <button
+              type="button"
+              onClick={() => onChangeDataSource('real')}
+              className={segBtn(dataSource === 'real')}
+            >
+              MOEX 2026 (реал.)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeDataSource('scenario')}
+              className={segBtn(dataSource === 'scenario')}
+            >
+              Сценарий (48)
+            </button>
+            <button
+              type="button"
+              onClick={() => (hasCustomCsv ? onChangeDataSource('custom_csv') : onOpenDataTab())}
+              className={segBtn(dataSource === 'custom_csv')}
+              title={hasCustomCsv ? 'Переключиться на загруженный CSV' : 'Загрузить свои CSV-файлы'}
+            >
+              {hasCustomCsv ? 'Мой CSV' : 'CSV…'}
+            </button>
+          </div>
+        </div>
         {/* Financing Mode */}
         <div className="flex flex-col gap-1">
           <span className="text-[11px] font-sans text-[#595959]">Финансирование</span>
